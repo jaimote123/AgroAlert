@@ -1,0 +1,17 @@
+# AgroAlert - dependencias del backend (Python 3.11 o más nuevo)
+# Instalar con:  pip install -r requirements.txt
+# Versiones con las que se probó el proyecto (3 de diciembre de 2026).
+fastapi>=0.115            # API REST: rutas, validación y documentación automática en /docs
+uvicorn[standard]>=0.30   # servidor que corre la API
+SQLAlchemy>=2.0,<3        # Modelo: las tablas de MySQL como clases de Python
+PyMySQL>=1.1              # conector de Python con MySQL / MariaDB
+cryptography>=43          # lo pide PyMySQL para el login de MySQL 8
+pydantic-settings>=2.4    # lee la configuración del archivo .env
+bcrypt>=4.1               # cifra las contraseñas
+PyJWT>=2.8                # tokens de sesión
+reportlab>=4.2            # informe en PDF
+python-docx>=1.1          # informe en Word
+matplotlib>=3.8           # imágenes de las gráficas para los informes
+# pruebas
+pytest>=8
+httpx>=0.27
