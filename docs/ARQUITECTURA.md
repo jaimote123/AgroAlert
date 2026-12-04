@@ -69,6 +69,7 @@ La documentación interactiva con los campos de cada una está en `http://localh
 | PUT DELETE | `/api/microcontroladores/{id_}` |
 | GET POST | `/api/parcelas` |
 | GET PUT DELETE | `/api/parcelas/{id_}` |
+| POST | `/api/parcelas/{id_}/tanque` |
 | POST | `/api/parcelas/{id_}/sectores` |
 | PUT DELETE | `/api/sectores/{id_}` |
 | POST | `/api/calculo/previsualizar` |

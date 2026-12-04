@@ -234,12 +234,17 @@ CREATE TABLE parcelas (
   area_m2        DECIMAL(12,2) NOT NULL,
   tipo_suelo_id  TINYINT UNSIGNED NOT NULL,
   ubicacion      VARCHAR(120) NULL,
+  -- El tanque de la parcela (lo comparten sus sectores). Cada riego le
+  -- descuenta el agua que gasta; solo se llena cuando el usuario lo llena.
+  tanque_capacidad_l DECIMAL(12,2) NOT NULL DEFAULT 1000.00,
+  tanque_nivel_l     DECIMAL(12,2) NOT NULL DEFAULT 1000.00,
   creado_en      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY ix_parcelas_usuario (usuario_id),
   CONSTRAINT fk_parcelas_usuario FOREIGN KEY (usuario_id)    REFERENCES usuarios (id) ON DELETE CASCADE,
   CONSTRAINT fk_parcelas_suelo   FOREIGN KEY (tipo_suelo_id) REFERENCES tipos_suelo (id),
-  CONSTRAINT ck_parcelas_area CHECK (area_m2 > 0)
+  CONSTRAINT ck_parcelas_area CHECK (area_m2 > 0),
+  CONSTRAINT ck_parcelas_tanque CHECK (tanque_capacidad_l > 0 AND tanque_nivel_l >= 0)
 ) ENGINE=InnoDB;
 
 -- Zona A, B, C... de la parcela, cada una con su válvula, su cultivo (por la
@@ -253,6 +258,11 @@ CREATE TABLE sectores (
   cultivo_etapa_id  INT UNSIGNED NOT NULL,
   sistema_riego_id  INT UNSIGNED NOT NULL,
   valvula           VARCHAR(40)  NOT NULL,
+  -- Humedad del suelo que dejó el último riego (NULL = nunca se ha regado),
+  -- cuándo se midió y cuántos puntos baja por día (lo que consume el cultivo)
+  humedad_pct       DECIMAL(5,2) NULL,
+  humedad_en        DATETIME     NULL,
+  perdida_pct_dia   DECIMAL(5,2) NULL,
   PRIMARY KEY (id),
   UNIQUE KEY uq_sectores_nombre (parcela_id, nombre),
   CONSTRAINT fk_sectores_parcela FOREIGN KEY (parcela_id)       REFERENCES parcelas (id) ON DELETE CASCADE,
@@ -288,7 +298,9 @@ CREATE TABLE simulaciones (
   caudal_total_lh      DECIMAL(14,2) NULL,
   duracion_min         DECIMAL(10,2) NULL,
   minuto_fin           INT UNSIGNED  NULL,           -- minuto en que acaba (fin del riego o tanque vacío)
-  humedad_inicial_pct  DECIMAL(5,2)  NULL,
+  humedad_inicial_pct  DECIMAL(5,2)  NULL,           -- humedad real del suelo al empezar
+  deficit_pct          DECIMAL(6,2)  NULL,           -- parte del riego del día que le faltaba al suelo
+  tanque_capacidad_l   DECIMAL(12,2) NULL,           -- capacidad del tanque de la parcela al calcular
   umbral_tanque_pct    DECIMAL(5,2)  NULL,
   lluvia_efectiva_pct  DECIMAL(5,2)  NULL,
   metodo_eto           VARCHAR(20)   NULL,
@@ -391,7 +403,7 @@ INSERT INTO parametros (clave, valor, tipo, nombre, descripcion, minimo, maximo,
  ('latitud_grados','3.45','decimal','Latitud (grados)','Latitud de la zona; positiva al norte. Cali = 3.45',-66,66,NULL),
  ('altitud_m','1000','decimal','Altitud (m s. n. m.)','Altitud de la zona, para la presión atmosférica de la ETo',0,5000,NULL),
  ('viento_m_s','2','decimal','Viento a 2 m (m/s)','Velocidad media del viento; 2 m/s es el valor por defecto de la FAO',0.5,10,NULL),
- ('humedad_inicial_pct','35','decimal','Humedad inicial del suelo (%)','Humedad del suelo al empezar el riego',5,90,NULL),
+ ('humedad_inicial_pct','35','decimal','Humedad base del suelo (%)','Humedad de un sector que nunca se ha regado; tras un día sin riego el suelo vuelve a ella',5,90,NULL),
  ('registro_abierto','1','booleano','Registro abierto','Si está activo, cualquiera puede crear su cuenta',NULL,NULL,NULL),
  ('sesion_horas','8','entero','Duración de la sesión (h)','Horas que dura la sesión antes de pedir ingresar de nuevo',1,72,NULL),
  ('token_minutos','30','entero','Vigencia del enlace de recuperación (min)','Minutos que sirve el enlace para restablecer la contraseña',5,240,NULL);

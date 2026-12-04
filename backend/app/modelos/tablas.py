@@ -223,6 +223,10 @@ class Parcela(Base):
     area_m2: Mapped[float] = mapped_column(Dec(12, 2))
     tipo_suelo_id: Mapped[int] = mapped_column(ForeignKey("tipos_suelo.id"))
     ubicacion: Mapped[str | None] = mapped_column(String(120))
+    # El tanque de la parcela: lo comparten todos sus sectores. Cada riego le
+    # descuenta el agua que gasta y solo se llena cuando el usuario lo llena.
+    tanque_capacidad_l: Mapped[float] = mapped_column(Dec(12, 2), default=1000)
+    tanque_nivel_l: Mapped[float] = mapped_column(Dec(12, 2), default=1000)
     creado_en: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     tipo_suelo: Mapped[TipoSuelo] = relationship(lazy="joined")
@@ -242,6 +246,11 @@ class Sector(Base):
     cultivo_etapa_id: Mapped[int] = mapped_column(ForeignKey("cultivo_etapas.id"))
     sistema_riego_id: Mapped[int] = mapped_column(ForeignKey("sistemas_riego.id"))
     valvula: Mapped[str] = mapped_column(String(40))
+    # Humedad del suelo medida en el último riego (None = nunca se ha regado)
+    # y cuánto baja por día después (lo que consume el cultivo). Ver servicios/campo.py.
+    humedad_pct: Mapped[float | None] = mapped_column(Dec(5, 2))
+    humedad_en: Mapped[datetime | None] = mapped_column(DateTime)
+    perdida_pct_dia: Mapped[float | None] = mapped_column(Dec(5, 2))
 
     parcela: Mapped[Parcela] = relationship(back_populates="sectores", lazy="joined")
     etapa: Mapped[CultivoEtapa] = relationship(lazy="joined")
@@ -278,7 +287,9 @@ class Simulacion(Base):
     caudal_total_lh: Mapped[float | None] = mapped_column(Dec(14, 2))
     duracion_min: Mapped[float | None] = mapped_column(Dec(10, 2))
     minuto_fin: Mapped[int | None] = mapped_column(Integer)
-    humedad_inicial_pct: Mapped[float | None] = mapped_column(Dec(5, 2))
+    humedad_inicial_pct: Mapped[float | None] = mapped_column(Dec(5, 2))   # humedad real del suelo al empezar
+    deficit_pct: Mapped[float | None] = mapped_column(Dec(6, 2))           # parte del riego del día que faltaba
+    tanque_capacidad_l: Mapped[float | None] = mapped_column(Dec(12, 2))   # capacidad del tanque al calcular
     umbral_tanque_pct: Mapped[float | None] = mapped_column(Dec(5, 2))
     lluvia_efectiva_pct: Mapped[float | None] = mapped_column(Dec(5, 2))
     metodo_eto: Mapped[str | None] = mapped_column(String(20))

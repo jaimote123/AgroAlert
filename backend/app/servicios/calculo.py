@@ -14,7 +14,10 @@ datos, así se pueden probar a mano o contra el mismo cálculo en Excel (F20).
 2) Riego del sector:
      ETc   = ETo × Kc                          necesidad del cultivo (mm)
      Pe    = lluvia × % de lluvia efectiva     lluvia que sí aprovecha
-     neto  = máx(ETc − Pe, 0)                  lo que falta (mm)
+     neto  = máx(ETc − Pe, 0) × déficit        lo que falta (mm)
+             déficit = qué parte de la humedad ideal le falta hoy al suelo
+             (1 = el suelo está "seco", como si no se hubiera regado en un
+             día; 0 = ya está en la humedad ideal). Ver servicios/campo.py.
      bruto = neto ÷ (eficiencia / 100)         lo que hay que echar (mm)
      litros = bruto × área                     1 mm sobre 1 m² = 1 litro
      caudal total (L/h) = caudal del emisor × emisores por m² × área
@@ -97,6 +100,7 @@ class ResultadoRiego:
     reserva_l: float
     alcanza_reserva: bool
     minutos_hasta_vaciar: float | None   # None si el tanque alcanza
+    deficit_pct: float = 100.0           # parte del riego del día que de verdad hace falta
 
     def como_dict(self) -> dict:
         return asdict(self)
@@ -104,14 +108,14 @@ class ResultadoRiego:
 
 def calcular_riego(*, eto: float, kc: float, lluvia_mm: float, lluvia_efectiva_pct: float,
                    eficiencia_pct: float, caudal_emisor_lh: float, emisores_m2: float,
-                   area_m2: float, reserva_l: float) -> ResultadoRiego:
+                   area_m2: float, reserva_l: float, deficit: float = 1.0) -> ResultadoRiego:
     if area_m2 <= 0:
         raise ValueError("El área debe ser mayor que cero.")
     if not 1 <= eficiencia_pct <= 100:
         raise ValueError("La eficiencia debe estar entre 1 y 100 %.")
     etc = eto * kc
     pe = lluvia_mm * lluvia_efectiva_pct / 100
-    neto = max(etc - pe, 0.0)
+    neto = max(etc - pe, 0.0) * max(deficit, 0.0)
     bruto = neto / (eficiencia_pct / 100)
     litros = bruto * area_m2
     caudal_total = caudal_emisor_lh * emisores_m2 * area_m2
@@ -125,4 +129,5 @@ def calcular_riego(*, eto: float, kc: float, lluvia_mm: float, lluvia_efectiva_p
         riego_neto_mm=round(neto, 3), riego_bruto_mm=round(bruto, 3),
         litros_necesarios=round(litros, 2), caudal_total_lh=round(caudal_total, 2),
         duracion_min=round(duracion, 2), reserva_l=reserva_l, alcanza_reserva=alcanza,
-        minutos_hasta_vaciar=None if vaciar is None else round(vaciar, 2))
+        minutos_hasta_vaciar=None if vaciar is None else round(vaciar, 2),
+        deficit_pct=round(max(deficit, 0.0) * 100, 2))

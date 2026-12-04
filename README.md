@@ -98,16 +98,50 @@ con código (SVG), siguiendo la paleta del documento de diseño.
 1. **ETo** con FAO-56 Penman-Monteith (o Hargreaves, se escoge en Parámetros).
 2. **ETc = ETo × Kc** de la etapa del cultivo.
 3. **Lluvia efectiva = lluvia × 80 %** (parámetro).
-4. **Neto = máx(ETc − lluvia efectiva, 0)**; **bruto = neto ÷ eficiencia**.
+4. **Neto = máx(ETc − lluvia efectiva, 0) × déficit del suelo**; **bruto = neto ÷ eficiencia**.
 5. **Litros = bruto (mm) × área (m²)**; **caudal total = caudal del emisor × emisores/m² × área**.
-6. **Duración = litros ÷ caudal total**, y se compara con la reserva del tanque.
+6. **Duración = litros ÷ caudal total**, y se compara con el agua que hay en el tanque.
 
 Alertas: *riego terminado* (se cumple la duración), *agua agotada* (el tanque se
-vacía antes) y *tanque bajo* (baja del 20 %, parámetro). Salen en pantalla, con
-sonido, como notificación del navegador y quedan en la campana.
+vacía antes) y *tanque bajo* (baja del 20 % de su capacidad, parámetro). Salen en
+pantalla, con sonido, como notificación del navegador y quedan en la campana.
+
+## El campo guarda su estado (como en la vida real)
+
+Las simulaciones no empiezan de cero: lo que pasa en una queda guardado y la
+siguiente arranca desde ahí (`backend/app/servicios/campo.py`).
+
+- **Tanque por parcela.** Cada parcela tiene un tanque (capacidad en el formulario
+  de la parcela) que comparten sus sectores. Cada riego le descuenta el agua que
+  gasta, minuto a minuto. No se llena solo: se llena o se le agrega agua desde
+  Inicio, Parcelas o Ingresar datos. Con el tanque vacío no se puede regar, y
+  mientras un sector se riega no se puede abrir otra válvula de la misma parcela.
+- **Humedad por sector.** El riego deja el suelo en la humedad que alcanzó (la
+  ideal si el agua alcanzó). Después el cultivo la consume: en un día sin agua
+  baja lo mismo que sube un riego completo (de la ideal a la humedad base),
+  hasta un mínimo de 15 %. Si la lluvia cubre lo que pide el cultivo, no baja.
+- **Déficit del suelo = (ideal − humedad actual) ÷ (ideal − humedad base).** Recién
+  regado da 0 (no hace falta regar); un día después vuelve a 1 (el riego completo);
+  si el suelo está más seco que la base, pasa de 1 y pide más agua.
+
+Una base creada antes de este cambio se actualiza sola al arrancar el backend
+(o a mano con `basedatos/actualizacion_estado_real.sql`).
 
 ## Qué se agregó a los requerimientos (versión 1.1 del Excel)
 
 - **F5** ahora incluye **sectores** (zona A, B, C… con su válvula, cultivo y sistema), como en el diseño de Susana.
 - **F7** quedó con los **cinco sistemas**: goteo, aspersión, microaspersión, pívot central y gravedad por surcos.
 - **F23** roles y permisos configurables · **F24** parámetros del sistema · **F25** bitácora · **F26** cambio y recuperación de contraseña.
+
+
+## SI YA ESTÁ INSTALADO
+
+BACK
+cd C:\Users\Usuario\Downloads\AgroAlert\agroalert\backend
+.venv\Scripts\activate
+python -m uvicorn app.main:app --reload
+
+FRONT
+cd C:\Users\Usuario\Downloads\AgroAlert\agroalert\frontend
+npm run dev
+

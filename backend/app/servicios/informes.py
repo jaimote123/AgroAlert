@@ -123,6 +123,8 @@ def contenido(sim: Simulacion, lecturas: list[Lectura], secciones: set[str], qui
             ["Área del sector", f"{numero(s.area_m2, 2)} m²"],
             ["Cultivo y etapa", f"{cultivo.nombre} · {s.etapa.nombre} (Kc {numero(sim.kc, 2)})"],
             ["Humedad ideal del suelo", f"{numero(cultivo.humedad_ideal_pct)} %"],
+            ["Humedad del suelo al empezar", "—" if sim.humedad_inicial_pct is None
+             else f"{numero(sim.humedad_inicial_pct, 1)} %"],
             ["Hora de inicio", f"{sim.hora_inicio:%d/%m/%Y %H:%M}"],
         ]),
         Bloque("titulo", "2. Clima, sistema de riego y microcontrolador"),
@@ -133,7 +135,8 @@ def contenido(sim: Simulacion, lecturas: list[Lectura], secciones: set[str], qui
             ["Lluvia del día / horas de sol", f"{numero(c.lluvia_mm, 1)} mm / {numero(c.horas_sol, 1)} h"],
             ["Sistema de riego", f"{si.nombre} · eficiencia {numero(si.eficiencia_pct)} %"],
             ["Emisores", f"{numero(si.caudal_emisor_lh, 1)} L/h × {numero(si.emisores_m2, 4)} por m²"],
-            ["Reserva del tanque", f"{numero(sim.reserva_tanque_l)} L"],
+            ["Agua en el tanque al empezar", f"{numero(sim.reserva_tanque_l)} L"
+             + (f" de {numero(sim.tanque_capacidad_l)} L" if sim.tanque_capacidad_l else "")],
             ["Microcontrolador", f"{mi.nombre} ({mi.chip}, {numero(mi.voltaje_v, 1)} V, lee cada {mi.frecuencia_lectura_s} s)"],
             ["Sensores conectados", "; ".join(f"{x.sensor.nombre} {x.sensor.modelo} en {x.pin}" for x in mi.conexiones) or "Ninguno"],
         ]),
@@ -147,7 +150,8 @@ def contenido(sim: Simulacion, lecturas: list[Lectura], secciones: set[str], qui
         ["Evapotranspiración de referencia", f"ETo ({metodo})", f"{numero(sim.eto_mm, 2)} mm/día"],
         ["Necesidad del cultivo", f"ETc = ETo × Kc = {numero(sim.eto_mm, 2)} × {numero(sim.kc, 2)}", f"{numero(sim.etc_mm, 2)} mm"],
         ["Lluvia efectiva", f"Pe = {numero(c.lluvia_mm, 1)} mm × {numero(sim.lluvia_efectiva_pct)} %", f"{numero(sim.lluvia_efectiva_mm, 2)} mm"],
-        ["Riego neto", "máx(ETc − Pe, 0)", f"{numero(sim.riego_neto_mm, 2)} mm"],
+        ["Riego neto", "máx(ETc − Pe, 0)" if sim.deficit_pct is None else
+         f"máx(ETc − Pe, 0) × déficit del suelo {numero(sim.deficit_pct)} %", f"{numero(sim.riego_neto_mm, 2)} mm"],
         ["Riego bruto", f"neto ÷ {numero(si.eficiencia_pct)} %", f"{numero(sim.riego_bruto_mm, 2)} mm"],
         ["Agua necesaria", f"bruto × {numero(s.area_m2, 2)} m²", f"{numero(sim.litros_necesarios, 1)} L"],
         ["Caudal total", "caudal emisor × emisores/m² × área", f"{numero(sim.caudal_total_lh, 1)} L/h"],

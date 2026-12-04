@@ -4,6 +4,8 @@ AgroAlert - Datos de demostración para la sustentación (F22)
 Crea un usuario de prueba con una parcela de tres sectores (zona A goteo,
 zona B aspersión y zona C pívot) y deja hechas varias simulaciones: una
 terminada, una que se queda sin agua y una lista para reproducir en vivo.
+Los tres sectores comparten el tanque de la parcela (5.000 L): cada riego
+gasta de ahí, y la humedad que deja cada uno se va secando con los días.
 
 Correr (con la base ya creada y el .env listo):
     python cargar_demo.py
@@ -13,7 +15,10 @@ Se puede correr varias veces: si el usuario ya existe, no hace nada.
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.nucleo.basedatos import motor
+from app.nucleo.migraciones import actualizar_tablas
 
+actualizar_tablas(motor)   # por si la base es de una versión anterior
 c = TestClient(app)
 CORREO, CLAVE = "demo@agroalert.local", "demo12345"
 
@@ -34,7 +39,8 @@ sistemas = {x["tipo"]: x for x in ok(c.get("/api/sistemas-riego", headers=h))}
 climas = {x["nombre"]: x for x in ok(c.get("/api/climas", headers=h))}
 
 p = ok(c.post("/api/parcelas", headers=h, json={"nombre": "Finca La Esperanza", "area_m2": 900, "tipo_suelo_id": 3,
-                                                "ubicacion": "Vereda El Carmen, Cali"}), 201)
+                                                "ubicacion": "Vereda El Carmen, Cali",
+                                                "tanque_capacidad_l": 5000}), 201)
 sectores = []
 for letra, cultivo, etapa, tipo, area in [("A", "Tomate", 2, "goteo", 250), ("B", "Lechuga", 1, "aspersion", 300),
                                           ("C", "Maíz", 2, "pivot", 350)]:
@@ -44,10 +50,16 @@ for letra, cultivo, etapa, tipo, area in [("A", "Tomate", 2, "goteo", 250), ("B"
         "orden": ord(letra) - 64}), 201))
 
 
+def tanque(litros):
+    """Deja el tanque con esos litros (como si alguien lo hubiera llenado hasta ahí)."""
+    ok(c.post(f"/api/parcelas/{p['id']}/tanque", headers=h, json={"accion": "fijar", "litros": litros}))
+
+
 def simular(sector, clima, reserva, hora, hasta_el_final=True):
+    tanque(reserva)
     s = ok(c.post("/api/simulaciones", headers=h, json={
         "sector_id": sector["id"], "clima_id": climas[clima]["id"], "sistema_riego_id": sector["sistema"]["id"],
-        "microcontrolador_id": 2, "reserva_tanque_l": reserva, "hora_inicio": hora}), 201)
+        "microcontrolador_id": 2, "hora_inicio": hora}), 201)
     s = ok(c.post(f"/api/simulaciones/{s['id']}/calcular", headers=h))
     if hasta_el_final:
         ok(c.post(f"/api/simulaciones/{s['id']}/iniciar", headers=h))

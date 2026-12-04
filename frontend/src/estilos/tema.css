@@ -169,6 +169,10 @@ h3 { font-size: 1.2rem; }
 .estado-TERMINADA   { background: var(--aa-pasto); color: #fff; }
 .estado-AGUA_AGOTADA{ background: var(--aa-rojo); color: #fff; }
 .estado-DETENIDA    { background: #6d6d6d; color: #fff; }
+/* Estado del suelo de un sector */
+.estado-SECO        { background: var(--aa-naranja); color: var(--aa-tierra-oscura); }
+.estado-REGULAR     { background: #c9b458; color: var(--aa-tierra-oscura); }
+.estado-HUMEDO      { background: var(--aa-pasto); color: #fff; }
 .alerta-RIEGO_TERMINADO { border-left: 6px solid var(--aa-pasto); }
 .alerta-AGUA_AGOTADA    { border-left: 6px solid var(--aa-rojo); }
 .alerta-TANQUE_BAJO     { border-left: 6px solid var(--aa-naranja); }
@@ -176,6 +180,9 @@ h3 { font-size: 1.2rem; }
 /* ---- Barra de progreso tipo "tiempo restante" --------------------------- */
 .progress { background: var(--aa-tierra-oscura); border: var(--aa-px) solid var(--aa-borde); height: 1.4rem; border-radius: 0; }
 .progress-bar { background: repeating-linear-gradient(90deg, var(--aa-agua) 0 12px, #5bb8ea 12px 24px); transition: width .4s steps(8); }
+.progress-bar.barra-humedad { background: repeating-linear-gradient(90deg, var(--aa-pasto) 0 12px, #6cc070 12px 24px); }
+.progress-bar.barra-baja { background: repeating-linear-gradient(90deg, var(--aa-naranja) 0 12px, #f7bb5a 12px 24px); }
+.progress-fina { height: .9rem; }
 
 /* ---- Tarjetas de dato --------------------------------------------------- */
 .dato { background: rgba(255, 244, 214, .07); border: 2px solid rgba(255, 244, 214, .15); padding: .6rem .75rem; height: 100%; }

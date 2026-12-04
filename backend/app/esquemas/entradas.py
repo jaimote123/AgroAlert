@@ -146,6 +146,13 @@ class ParcelaGuardar(Limpio):
     area_m2: float = Field(gt=0, le=10_000_000)
     tipo_suelo_id: int
     ubicacion: str | None = Field(default=None, max_length=120)
+    tanque_capacidad_l: float = Field(default=1000, gt=0, le=100_000_000)
+
+
+class TanqueCambio(BaseModel):
+    """llenar: hasta la capacidad · agregar: suma litros · fijar: deja el nivel en esos litros"""
+    accion: str = Field(pattern="^(llenar|agregar|fijar)$")
+    litros: float | None = Field(default=None, ge=0, le=100_000_000)
 
 
 class SectorGuardar(Limpio):
@@ -163,15 +170,14 @@ class SimulacionCrear(BaseModel):
     clima_id: int
     sistema_riego_id: int
     microcontrolador_id: int
-    reserva_tanque_l: float = Field(gt=0, le=100_000_000)
     hora_inicio: datetime
+    # El agua sale del tanque de la parcela: lo que llegue aquí se ignora
 
 
 class Previsualizar(BaseModel):
     sector_id: int
     clima_id: int
     sistema_riego_id: int
-    reserva_tanque_l: float = Field(gt=0, le=100_000_000)
     hora_inicio: datetime | None = None
 
 
@@ -183,7 +189,7 @@ class Comparar(BaseModel):
     sector_id: int
     clima_id: int
     sistemas: list[int] = Field(min_length=2, max_length=10)
-    reserva_tanque_l: float = Field(gt=0, le=100_000_000)
+    reserva_tanque_l: float | None = Field(default=None, gt=0, le=100_000_000)   # sin valor: lo que hay en el tanque
     hora_inicio: datetime | None = None
 
 

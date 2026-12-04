@@ -1,52 +1,44 @@
 /*
   AgroAlert - Inicio / panel principal (wireframe 1)
   Mapa de riego por sectores, estado de cada zona y accesos directos.
+  El mapa muestra el campo como está ahora: el agua que le queda al tanque de
+  la parcela y la humedad de cada sector (que se va secando con los días).
 */
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { duracion, num } from '../api/formato'
 import type { Estado, Parcela, Sector } from '../api/tipos'
-import { NOMBRE_ESTADO } from '../api/tipos'
 import { Cargando, Dato, EstadoSim, Panel, Vacio, Aviso, useDatos } from '../componentes/comunes'
 import { Escena, type SectorEscena } from '../componentes/Escena'
+import { aspectoSuelo, estadoSuelo, HumedadSector, pctTanque, TanqueParcela } from '../componentes/Finca'
 import { PixelIcono } from '../componentes/PixelIcono'
 import { useSesion } from '../contexto/Sesion'
 
 interface Tablero { parcelas: Parcela[]; conteo: Partial<Record<Estado, number>>; total: number }
 
-/** Cómo se ve un sector en el mapa según su última simulación */
+/** Cómo se ve un sector en el mapa: su humedad guardada y si se está regando */
 export function sectorParaEscena(s: Sector): SectorEscena {
   const u = s.ultima
-  const base = { id: s.id, nombre: s.nombre, valvula: s.valvula, sistemaTipo: s.sistema.tipo, sistemaNombre: s.sistema.nombre }
-  if (!u) return { ...base, regando: false, humedad: 20, vigor: 0.4, etiqueta: 'Sin riego', marca: null }
-  const avance = u.minuto_fin ? u.minuto_actual / u.minuto_fin : 0
-  switch (u.estado) {
-    case 'EN_CURSO':
-      return { ...base, regando: true, humedad: 25 + 55 * avance, vigor: 0.45 + 0.55 * avance, etiqueta: `Regando ${Math.round(avance * 100)} %`, marca: null }
-    case 'TERMINADA':
-      return { ...base, regando: false, humedad: 85, vigor: 1, etiqueta: 'Terminado', marca: 'ok' }
-    case 'AGUA_AGOTADA': {
-      const parte = u.litros_necesarios ? Math.min(u.reserva_tanque_l / u.litros_necesarios, 1) : 0
-      return { ...base, regando: false, humedad: 25 + 55 * parte, vigor: 0.4 + 0.5 * parte, etiqueta: 'Sin agua', marca: 'agua' }
-    }
-    case 'PAUSADA':
-      return { ...base, regando: false, humedad: 25 + 55 * avance, vigor: 0.45 + 0.55 * avance, etiqueta: 'Pausado', marca: null }
-    default:
-      return { ...base, regando: false, humedad: 25, vigor: 0.45, etiqueta: NOMBRE_ESTADO[u.estado], marca: null }
+  const ideal = s.cultivo.humedad_ideal_pct
+  const base = {
+    id: s.id, nombre: s.nombre, valvula: s.valvula, sistemaTipo: s.sistema.tipo, sistemaNombre: s.sistema.nombre,
+    ...aspectoSuelo(s.humedad_pct, ideal),
   }
-}
-
-/** Porcentaje del tanque de un riego en curso (el tanque puede tener más agua de la que se necesita) */
-function nivelTanque(u: NonNullable<Sector['ultima']>) {
-  const avance = u.minuto_fin ? u.minuto_actual / u.minuto_fin : 0
-  const usados = Math.min(u.litros_necesarios ?? 0, u.reserva_tanque_l) * avance
-  return ((u.reserva_tanque_l - usados) / u.reserva_tanque_l) * 100
+  const avance = u?.minuto_fin ? u.minuto_actual / u.minuto_fin : 0
+  if (u?.estado === 'EN_CURSO') return { ...base, regando: true, etiqueta: `Regando ${Math.round(avance * 100)} %`, marca: null }
+  if (u?.estado === 'PAUSADA') return { ...base, regando: false, etiqueta: 'Pausado', marca: null }
+  if (s.humedad_pct == null) return { ...base, regando: false, etiqueta: 'Sin riego', marca: null }
+  const estado = estadoSuelo(s.humedad_pct, ideal)
+  return {
+    ...base, regando: false, etiqueta: `Suelo ${Math.round(s.humedad_pct)} %`,
+    marca: estado === 'HUMEDO' ? 'ok' : estado === 'SECO' ? 'bajo' : null,
+  }
 }
 
 export function Inicio() {
   const { usuario, puede } = useSesion()
   const navegar = useNavigate()
-  const { datos, error, cargando } = useDatos<Tablero>('/api/tablero')
+  const { datos, error, cargando, recargar } = useDatos<Tablero>('/api/tablero')
   const [parcelaId, setParcelaId] = useState<number | null>(null)
   const [sectorId, setSectorId] = useState<number | null>(null)
   const [permiso, setPermiso] = useState(() => ('Notification' in window ? Notification.permission : 'denied'))
@@ -61,7 +53,6 @@ export function Inicio() {
 
   const parcela = datos.parcelas.find((p) => p.id === parcelaId) ?? datos.parcelas[0]
   const sector = parcela?.sectores.find((s) => s.id === sectorId)
-  const enCurso = parcela?.sectores.find((s) => s.ultima?.estado === 'EN_CURSO')
   const c = datos.conteo
 
   const activarAvisos = async () => {
@@ -100,7 +91,7 @@ export function Inicio() {
                 <>
                   <div className="escena-envoltura">
                     <Escena titulo={`Mapa de riego de ${parcela.nombre}`} sectores={parcela.sectores.map(sectorParaEscena)}
-                      tanquePct={enCurso?.ultima ? nivelTanque(enCurso.ultima) : 100}
+                      tanquePct={pctTanque(parcela.tanque_nivel_l, parcela.tanque_capacidad_l)}
                       alClicSector={(id) => setSectorId(id === sectorId ? null : id)} />
                   </div>
                   <p className="small text-crema-suave mt-2 mb-0">Toque un sector para ver su detalle.</p>
@@ -110,15 +101,19 @@ export function Inicio() {
           </div>
           <div className="col-lg-4">
             <Panel titulo="Estado del riego" icono="valvula" className="h-100 mb-0">
+              <div className="mb-3">
+                <TanqueParcela parcela={parcela} puedeLlenar={puede('simulaciones.usar')} alCambiar={() => void recargar()} />
+              </div>
               {parcela.sectores.map((s) => {
                 const u = s.ultima
                 const avance = u?.minuto_fin ? (u.minuto_actual / u.minuto_fin) * 100 : 0
                 return (
                   <div key={s.id} className="mb-3">
-                    <div className="d-flex justify-content-between align-items-center gap-2">
+                    <div className="d-flex justify-content-between align-items-center gap-2 mb-1">
                       <span><strong>{s.nombre}</strong> <span className="small text-crema-suave">{s.cultivo.nombre}</span></span>
-                      {u ? <EstadoSim estado={u.estado} /> : <span className="estado estado-PENDIENTE">Sin riego</span>}
+                      {u && (u.estado === 'EN_CURSO' || u.estado === 'PAUSADA') && <EstadoSim estado={u.estado} />}
                     </div>
+                    <HumedadSector humedad={s.humedad_pct} ideal={s.cultivo.humedad_ideal_pct} />
                     {u?.estado === 'EN_CURSO' && (
                       <>
                         <div className="progress mt-1" role="progressbar" aria-valuenow={Math.round(avance)} aria-valuemin={0} aria-valuemax={100}>
@@ -150,6 +145,14 @@ export function Inicio() {
             <div className="col-6 col-md-3"><Dato etiqueta={`Etapa (Kc ${num(sector.etapa.kc, 2)})`} valor={sector.etapa.nombre} /></div>
             <div className="col-6 col-md-3"><Dato etiqueta="Sistema" valor={sector.sistema.nombre} icono="gota" /></div>
             <div className="col-6 col-md-3"><Dato etiqueta="Área" valor={num(sector.area_m2, 1)} unidad="m²" /></div>
+          </div>
+          <div className="mt-3">
+            <HumedadSector humedad={sector.humedad_pct} ideal={sector.cultivo.humedad_ideal_pct} />
+            {sector.humedad_pct != null && !!sector.perdida_pct_dia && (
+              <div className="small text-crema-suave mt-1">
+                El cultivo consume unos {num(sector.perdida_pct_dia)} puntos de humedad por día: si no se riega, el suelo se va secando.
+              </div>
+            )}
           </div>
           <div className="d-flex gap-2 mt-3 flex-wrap">
             {puede('simulaciones.usar') && <button className="btn btn-primary" onClick={() => navegar(`/simular?sector=${sector.id}`)}><PixelIcono nombre="gota" tam={16} />Regar este sector</button>}

@@ -57,7 +57,9 @@ def test_api_clima_propio_y_validacion(cliente, ana):
 
 
 def test_api_flujo_completo(cliente, ana, admin):
-    p = cliente.post("/api/parcelas", headers=ana, json={"nombre": "La Esperanza", "area_m2": 300, "tipo_suelo_id": 3}).json()
+    p = cliente.post("/api/parcelas", headers=ana, json={"nombre": "La Esperanza", "area_m2": 300, "tipo_suelo_id": 3,
+                                                         "tanque_capacidad_l": 150}).json()
+    assert p["tanque_nivel_l"] == 150   # el tanque empieza lleno
     tomate = next(c for c in cliente.get("/api/cultivos", headers=ana).json() if c["nombre"] == "Tomate")
     goteo = next(s for s in cliente.get("/api/sistemas-riego", headers=ana).json() if s["tipo"] == "goteo")
     sector = {"nombre": "Zona A", "area_m2": 100, "cultivo_etapa_id": tomate["etapas"][2]["id"],
@@ -68,7 +70,7 @@ def test_api_flujo_completo(cliente, ana, admin):
     assert grande.status_code == 422 and "area_m2" in grande.json()["campos"]
 
     base = {"sector_id": za.json()["id"], "clima_id": 2, "sistema_riego_id": goteo["id"],
-            "microcontrolador_id": 2, "reserva_tanque_l": 150, "hora_inicio": "2026-12-03T06:00:00"}
+            "microcontrolador_id": 2, "hora_inicio": "2026-12-03T06:00:00"}
     prev = cliente.post("/api/calculo/previsualizar", headers=ana, json=base).json()
     assert prev["litros_necesarios"] > 150 and not prev["alcanza_reserva"]
 
@@ -111,10 +113,75 @@ def test_api_flujo_completo(cliente, ana, admin):
         "sector_id": base["sector_id"], "clima_id": 2, "sistemas": [1, 2, 3, 4, 5], "reserva_tanque_l": 1000}).json()
     assert comp["recomendado_id"] == goteo["id"] and len(comp["filas"]) == 5
 
+    # El riego dejó el tanque vacío: no se puede repetir hasta llenarlo
+    assert cliente.get(f"/api/parcelas/{p['id']}", headers=ana).json()["tanque_nivel_l"] == 0
+    r = cliente.post(f"/api/simulaciones/{sim['id']}/repetir", headers=ana)
+    assert r.status_code == 409 and "vacío" in r.json()["detail"]
+    cliente.post(f"/api/parcelas/{p['id']}/tanque", headers=ana, json={"accion": "llenar"})
     rep = cliente.post(f"/api/simulaciones/{sim['id']}/repetir", headers=ana).json()
     assert rep["estado"] == "CALCULADA" and rep["id"] != sim["id"]
     tablero = cliente.get("/api/tablero", headers=ana).json()
     assert tablero["parcelas"][0]["sectores"][0]["ultima"]["id"] == rep["id"]
+
+
+def test_api_campo_real(cliente, ana):
+    """Lo que pasa en un riego queda guardado: tanque, humedad y el siguiente cálculo."""
+    p = cliente.post("/api/parcelas", headers=ana, json={"nombre": "El Recreo", "area_m2": 200, "tipo_suelo_id": 2,
+                                                         "tanque_capacidad_l": 5000}).json()
+    lechuga = next(c for c in cliente.get("/api/cultivos", headers=ana).json() if c["nombre"] == "Lechuga")
+    goteo = next(s for s in cliente.get("/api/sistemas-riego", headers=ana).json() if s["tipo"] == "goteo")
+    za, zb = (cliente.post(f"/api/parcelas/{p['id']}/sectores", headers=ana, json={
+        "nombre": n, "area_m2": 80, "cultivo_etapa_id": lechuga["etapas"][1]["id"], "sistema_riego_id": goteo["id"],
+        "valvula": f"V-{n}"}).json() for n in ("Zona A", "Zona B"))
+    assert za["humedad_pct"] is None   # nunca se ha regado
+
+    def datos(sector, hora):
+        return {"sector_id": sector["id"], "clima_id": 2, "sistema_riego_id": goteo["id"],
+                "microcontrolador_id": 2, "hora_inicio": hora}
+
+    def regar(sector, hora):
+        s = cliente.post("/api/simulaciones", headers=ana, json=datos(sector, hora)).json()
+        s = cliente.post(f"/api/simulaciones/{s['id']}/calcular", headers=ana).json()
+        cliente.post(f"/api/simulaciones/{s['id']}/iniciar", headers=ana)
+        return s
+
+    s1 = regar(za, "2026-12-01T06:00:00")
+    assert s1["reserva_tanque_l"] == 5000 and s1["calculo"]["deficit_pct"] == 100
+    # Mientras riega la zona A no se puede abrir la B ni tocar el tanque
+    s2 = cliente.post("/api/simulaciones", headers=ana, json=datos(zb, "2026-12-01T06:00:00")).json()
+    cliente.post(f"/api/simulaciones/{s2['id']}/calcular", headers=ana)
+    assert cliente.post(f"/api/simulaciones/{s2['id']}/iniciar", headers=ana).status_code == 409
+    assert cliente.post(f"/api/parcelas/{p['id']}/tanque", headers=ana, json={"accion": "llenar"}).status_code == 409
+
+    r = cliente.post(f"/api/simulaciones/{s1['id']}/avance", headers=ana, json={"minuto": s1["minuto_fin"]}).json()
+    assert r["estado"] == "TERMINADA"
+    parcela = cliente.get(f"/api/parcelas/{p['id']}", headers=ana).json()
+    assert parcela["tanque_nivel_l"] == pytest.approx(5000 - s1["litros_necesarios"], abs=0.02)
+
+    # Justo después del riego el suelo está en la humedad ideal: no hace falta regar
+    fin = f"2026-12-01T{6 + s1['minuto_fin'] // 60:02d}:{s1['minuto_fin'] % 60:02d}:00"
+    prev = cliente.post("/api/calculo/previsualizar", headers=ana, json=datos(za, fin)).json()
+    assert prev["humedad_actual_pct"] == lechuga["humedad_ideal_pct"] and prev["litros_necesarios"] == 0
+    assert prev["reserva_l"] == parcela["tanque_nivel_l"]
+    # Un día después el cultivo ya se tomó esa agua: vuelve a pedir el riego completo
+    prev = cliente.post("/api/calculo/previsualizar", headers=ana, json=datos(za, fin.replace("12-01", "12-02"))).json()
+    assert prev["deficit_pct"] == pytest.approx(100, abs=1)
+    assert prev["litros_necesarios"] == pytest.approx(s1["litros_necesarios"], rel=0.02)
+
+    # La zona B se había calculado con el tanque lleno: al iniciar se recalcula con lo que quedó
+    r = cliente.post(f"/api/simulaciones/{s2['id']}/iniciar", headers=ana).json()
+    assert r["simulacion"]["reserva_tanque_l"] == parcela["tanque_nivel_l"]
+    cliente.post(f"/api/simulaciones/{s2['id']}/detener", headers=ana)
+
+    # Tanque: no se puede pasar de la capacidad
+    r = cliente.post(f"/api/parcelas/{p['id']}/tanque", headers=ana, json={"accion": "agregar", "litros": 999999})
+    assert r.status_code == 422 and "litros" in r.json()["campos"]
+    r = cliente.post(f"/api/parcelas/{p['id']}/tanque", headers=ana, json={"accion": "fijar", "litros": 0}).json()
+    assert r["tanque_nivel_l"] == 0
+    r = cliente.post("/api/simulaciones", headers=ana, json=datos(za, "2026-12-03T06:00:00"))
+    assert r.status_code == 409
+    r = cliente.post(f"/api/parcelas/{p['id']}/tanque", headers=ana, json={"accion": "llenar"}).json()
+    assert r["tanque_nivel_l"] == 5000
 
 
 def test_api_admin(cliente, admin):

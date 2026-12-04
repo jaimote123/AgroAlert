@@ -3,12 +3,15 @@
   Cada parcela se divide en sectores (zona A, B, C...) con su válvula, su
   cultivo y su sistema de riego. El backend no deja que los sectores pasen
   el área de la parcela.
+  Cada parcela tiene su tanque (lo comparten los sectores) y cada sector
+  muestra la humedad que le dejó el último riego, ya descontado lo que se secó.
 */
 import { useState, type FormEvent } from 'react'
 import { api } from '../api/cliente'
 import { num } from '../api/formato'
 import type { Cultivo, Parcela, Sector, SistemaRiego, TipoSuelo } from '../api/tipos'
 import { Aviso, Campo, Cargando, Letrero, Panel, Vacio, Ventana, confirmar, useDatos, useErrores } from '../componentes/comunes'
+import { EtiquetaSuelo, TanqueParcela } from '../componentes/Finca'
 import { PixelIcono } from '../componentes/PixelIcono'
 import { useSesion } from '../contexto/Sesion'
 
@@ -18,12 +21,16 @@ function VentanaParcela({ parcela, suelos, alCerrar, alGuardar }: {
   const [f, setF] = useState({
     nombre: parcela?.nombre ?? '', area_m2: String(parcela?.area_m2 ?? ''),
     tipo_suelo_id: String(parcela?.tipo_suelo.id ?? suelos[2]?.id ?? ''), ubicacion: parcela?.ubicacion ?? '',
+    tanque_capacidad_l: String(parcela?.tanque_capacidad_l ?? '1000'),
   })
   const err = useErrores()
   const guardar = async (e: FormEvent) => {
     e.preventDefault()
     err.limpiar()
-    const cuerpo = { ...f, area_m2: f.area_m2 === '' ? null : Number(f.area_m2), tipo_suelo_id: Number(f.tipo_suelo_id), ubicacion: f.ubicacion || null }
+    const cuerpo = {
+      ...f, area_m2: f.area_m2 === '' ? null : Number(f.area_m2), tipo_suelo_id: Number(f.tipo_suelo_id), ubicacion: f.ubicacion || null,
+      tanque_capacidad_l: f.tanque_capacidad_l === '' ? null : Number(f.tanque_capacidad_l),
+    }
     try {
       if (parcela) await api.put(`/api/parcelas/${parcela.id}`, cuerpo)
       else await api.post('/api/parcelas', cuerpo)
@@ -52,6 +59,13 @@ function VentanaParcela({ parcela, suelos, alCerrar, alGuardar }: {
             </Campo>
           </div>
         </div>
+        <Campo id="p-tanque" etiqueta="Capacidad del tanque (litros)" icono="tanque" error={err.campos.tanque_capacidad_l}
+          ayuda={parcela ? `Ahora tiene ${num(parcela.tanque_nivel_l)} L. Si lo achica, el agua que no quepa se pierde.`
+            : 'Lo comparten todos los sectores. La parcela nueva empieza con el tanque lleno.'}>
+          <input id="p-tanque" type="number" min={1} step="any" inputMode="decimal"
+            className={`form-control ${err.campos.tanque_capacidad_l ? 'is-invalid' : ''}`}
+            value={f.tanque_capacidad_l} onChange={(e) => setF({ ...f, tanque_capacidad_l: e.target.value })} />
+        </Campo>
         <Campo id="p-ubic" etiqueta="Ubicación (opcional)" error={err.campos.ubicacion}>
           <input id="p-ubic" className="form-control" value={f.ubicacion} onChange={(e) => setF({ ...f, ubicacion: e.target.value })} placeholder="Vereda, municipio" />
         </Campo>
@@ -184,15 +198,22 @@ export function Parcelas() {
               <div className="progress-bar" style={{ width: `${Math.min(ocupado, 100)}%` }} />
             </div>
             <p className="small text-crema-suave">Sectores: {num(p.area_sectores_m2, 2)} de {num(p.area_m2, 2)} m² ({num(ocupado, 0)} %)</p>
+            <div className="mb-3">
+              <TanqueParcela parcela={p} puedeLlenar={p.editable && puede('simulaciones.usar')} alCambiar={() => void parcelas.recargar()} />
+            </div>
             {p.sectores.length === 0 ? <Vacio>Sin sectores. Agregue la zona A.</Vacio> : (
               <div className="table-responsive">
                 <table className="table table-striped">
-                  <thead><tr><th>Sector</th><th>Válvula</th><th>Cultivo</th><th>Etapa (Kc)</th><th>Sistema</th><th>Área</th>{p.editable && gestionar && <th />}</tr></thead>
+                  <thead><tr><th>Sector</th><th>Válvula</th><th>Cultivo</th><th>Etapa (Kc)</th><th>Sistema</th><th>Área</th><th>Humedad del suelo</th>{p.editable && gestionar && <th />}</tr></thead>
                   <tbody>
                     {p.sectores.map((s) => (
                       <tr key={s.id}>
                         <td><strong>{s.nombre}</strong></td><td>{s.valvula}</td><td>{s.cultivo.nombre}</td>
                         <td>{s.etapa.nombre} ({num(s.etapa.kc, 2)})</td><td>{s.sistema.nombre}</td><td>{num(s.area_m2, 1)} m²</td>
+                        <td className="text-nowrap">
+                          {s.humedad_pct != null && <span className="me-1">{num(s.humedad_pct, 1)} %</span>}
+                          <EtiquetaSuelo humedad={s.humedad_pct} ideal={s.cultivo.humedad_ideal_pct} />
+                        </td>
                         {p.editable && gestionar && (
                           <td className="text-nowrap">
                             <button className="btn btn-sm btn-light me-1" onClick={() => setEditSector({ parcela: p, sector: s })}>Editar</button>

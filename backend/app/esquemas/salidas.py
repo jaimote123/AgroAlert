@@ -5,8 +5,11 @@ Convierte los modelos a diccionarios con solo lo que la vista necesita (nunca
 se manda, por ejemplo, el hash de la contraseña).
 Las fechas salen en formato ISO ("2026-12-03T14:30:00").
 """
+from datetime import datetime
+
 from ..modelos.tablas import (Alerta, Clima, Cultivo, Lectura, Microcontrolador,
                               Parcela, Rol, Sector, Simulacion, SistemaRiego, Usuario)
+from ..servicios.campo import humedad_sector
 
 
 def iso(fecha):
@@ -71,7 +74,10 @@ def sector(s: Sector) -> dict:
             "cultivo": {"id": s.etapa.cultivo.id, "nombre": s.etapa.cultivo.nombre,
                         "humedad_ideal_pct": s.etapa.cultivo.humedad_ideal_pct},
             "etapa": {"id": s.etapa.id, "nombre": s.etapa.nombre, "kc": s.etapa.kc},
-            "sistema": {"id": s.sistema.id, "nombre": s.sistema.nombre, "tipo": s.sistema.tipo}}
+            "sistema": {"id": s.sistema.id, "nombre": s.sistema.nombre, "tipo": s.sistema.tipo},
+            # humedad de ahora (ya descontado lo que se ha secado); None = nunca se ha regado
+            "humedad_pct": humedad_sector(s, datetime.now()), "humedad_en": iso(s.humedad_en),
+            "perdida_pct_dia": s.perdida_pct_dia}
 
 
 def parcela(p: Parcela, yo: Usuario) -> dict:
@@ -79,6 +85,7 @@ def parcela(p: Parcela, yo: Usuario) -> dict:
             "tipo_suelo": {"id": p.tipo_suelo.id, "nombre": p.tipo_suelo.nombre},
             "dueno": {"id": p.usuario.id, "nombre": p.usuario.nombre}, "editable": p.usuario_id == yo.id,
             "area_sectores_m2": round(sum(s.area_m2 for s in p.sectores), 2),
+            "tanque_capacidad_l": p.tanque_capacidad_l, "tanque_nivel_l": p.tanque_nivel_l,
             "creado_en": iso(p.creado_en), "sectores": [sector(s) for s in p.sectores]}
 
 
@@ -96,6 +103,7 @@ def simulacion(s: Simulacion, yo: Usuario, completa: bool = False) -> dict:
     d = {"id": s.id, "estado": s.estado, "minuto_actual": s.minuto_actual, "minuto_fin": s.minuto_fin,
          "hora_inicio": iso(s.hora_inicio), "creado_en": iso(s.creado_en),
          "finalizada_en": iso(s.finalizada_en), "reserva_tanque_l": s.reserva_tanque_l,
+         "tanque_capacidad_l": s.tanque_capacidad_l or s.reserva_tanque_l,
          "editable": s.usuario_id == yo.id,
          "usuario": {"id": s.usuario.id, "nombre": s.usuario.nombre},
          "parcela": {"id": sec.parcela.id, "nombre": sec.parcela.nombre},
@@ -114,6 +122,7 @@ def simulacion(s: Simulacion, yo: Usuario, completa: bool = False) -> dict:
             "eficiencia_pct": s.sistema.eficiencia_pct, "area_m2": sec.area_m2,
             "litros_necesarios": s.litros_necesarios, "caudal_total_lh": s.caudal_total_lh,
             "duracion_min": s.duracion_min, "humedad_inicial_pct": s.humedad_inicial_pct,
+            "deficit_pct": 100.0 if s.deficit_pct is None else s.deficit_pct,
             "humedad_ideal_pct": sec.etapa.cultivo.humedad_ideal_pct,
             "umbral_tanque_pct": s.umbral_tanque_pct, "metodo_eto": s.metodo_eto}
         d["microcontrolador"] = micro(s.micro)

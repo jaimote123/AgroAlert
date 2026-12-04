@@ -55,19 +55,29 @@ export interface Sector {
   cultivo: { id: number; nombre: string; humedad_ideal_pct: number }
   etapa: { id: number; nombre: string; kc: number }
   sistema: { id: number; nombre: string; tipo: TipoRiego }
+  /** Humedad del suelo ahora (ya descontado lo que se ha secado); null = nunca se ha regado */
+  humedad_pct: number | null; humedad_en: string | null; perdida_pct_dia: number | null
   ultima?: UltimaSim | null
 }
 export interface Parcela {
   id: number; nombre: string; area_m2: number; ubicacion: string | null
   tipo_suelo: { id: number; nombre: string }; dueno: { id: number; nombre: string }
   editable: boolean; area_sectores_m2: number; creado_en: string; sectores: Sector[]
+  /** El tanque de la parcela: lo comparten todos sus sectores */
+  tanque_capacidad_l: number; tanque_nivel_l: number
 }
 
 export interface ResultadoCalculo {
   eto_mm: number; kc: number; etc_mm: number; lluvia_efectiva_mm: number; riego_neto_mm: number
   riego_bruto_mm: number; litros_necesarios: number; caudal_total_lh: number; duracion_min: number
   reserva_l: number; alcanza_reserva: boolean; minutos_hasta_vaciar: number | null
+  deficit_pct: number
   sistema: SistemaRiego
+}
+/** El resumen del formulario: además del cálculo, cómo está el campo ahora */
+export interface Previsualizacion extends ResultadoCalculo {
+  humedad_actual_pct: number; humedad_medida: boolean; humedad_ideal_pct: number
+  tanque_capacidad_l: number; riego_activo: { id: number; estado: Estado; sector: string } | null
 }
 
 export type TipoAlerta = 'RIEGO_TERMINADO' | 'AGUA_AGOTADA' | 'TANQUE_BAJO'
@@ -78,7 +88,7 @@ export interface Alerta extends AlertaSim {
 
 export interface Simulacion {
   id: number; estado: Estado; minuto_actual: number; minuto_fin: number | null; hora_inicio: string
-  creado_en: string; finalizada_en: string | null; reserva_tanque_l: number; editable: boolean
+  creado_en: string; finalizada_en: string | null; reserva_tanque_l: number; tanque_capacidad_l: number; editable: boolean
   usuario: { id: number; nombre: string }
   parcela: { id: number; nombre: string }
   sector: { id: number; nombre: string; valvula: string; area_m2: number }
@@ -92,6 +102,7 @@ export interface Simulacion {
     lluvia_efectiva_mm: number; riego_neto_mm: number; riego_bruto_mm: number; eficiencia_pct: number
     area_m2: number; litros_necesarios: number; caudal_total_lh: number; duracion_min: number
     humedad_inicial_pct: number; humedad_ideal_pct: number; umbral_tanque_pct: number; metodo_eto: string
+    deficit_pct: number
   } | null
   alertas?: AlertaSim[]
 }

@@ -1,20 +1,24 @@
 /*
   AgroAlert - Ingreso de datos de la simulación (F9, wireframe 2)
   ---------------------------------------------------------------------------
-  Seis campos y un botón para calcular el riego. A la derecha, el resumen del
-  cálculo se actualiza solo (el backend lo calcula sin guardar nada). Al
-  oprimir "Calcular riego" se registra la simulación (PENDIENTE), se calcula
-  (CALCULADA) y se abre la pantalla de la simulación.
+  Cinco campos y un botón para calcular el riego. El agua no se escribe: sale
+  del tanque de la parcela, y el riego depende de la humedad que tiene el
+  suelo del sector ahora (si se regó hace poco, pide menos agua o nada).
+  A la derecha, el resumen del cálculo se actualiza solo (el backend lo
+  calcula sin guardar nada). Al oprimir "Calcular riego" se registra la
+  simulación (PENDIENTE), se calcula (CALCULADA) y se abre su pantalla.
 */
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api/cliente'
 import { ahoraLocal, duracion, horaMas, num } from '../api/formato'
-import type { Clima, Microcontrolador, Parcela, ResultadoCalculo, Simulacion, SistemaRiego } from '../api/tipos'
+import type { Clima, Microcontrolador, Parcela, Previsualizacion, Simulacion, SistemaRiego } from '../api/tipos'
 import { Aviso, Campo, Cargando, Letrero, Panel, Vacio, useDatos, useErrores } from '../componentes/comunes'
+import { HumedadSector, TanqueParcela } from '../componentes/Finca'
 import { PixelIcono } from '../componentes/PixelIcono'
+import { useSesion } from '../contexto/Sesion'
 
-const VACIO = { sector_id: '', clima_id: '', sistema_riego_id: '', microcontrolador_id: '', reserva_tanque_l: '500', hora_inicio: '' }
+const VACIO = { sector_id: '', clima_id: '', sistema_riego_id: '', microcontrolador_id: '', hora_inicio: '' }
 
 export function NuevaSimulacion() {
   const navegar = useNavigate()
@@ -24,13 +28,14 @@ export function NuevaSimulacion() {
   const sistemas = useDatos<SistemaRiego[]>('/api/sistemas-riego')
   const micros = useDatos<Microcontrolador[]>('/api/microcontroladores')
   const [f, setF] = useState({ ...VACIO, hora_inicio: ahoraLocal() })
-  const [resumen, setResumen] = useState<ResultadoCalculo | null>(null)
+  const { puede } = useSesion()
+  const [resumen, setResumen] = useState<Previsualizacion | null>(null)
   const [errorResumen, setErrorResumen] = useState('')
   const [enviando, setEnviando] = useState(false)
   const err = useErrores()
 
   const misSectores = useMemo(
-    () => (parcelas.datos ?? []).filter((p) => p.editable).flatMap((p) => p.sectores.map((s) => ({ ...s, parcela: p.nombre }))),
+    () => (parcelas.datos ?? []).filter((p) => p.editable).flatMap((p) => p.sectores.map((s) => ({ ...s, parcela: p.nombre, finca: p }))),
     [parcelas.datos])
 
   // Valores por defecto: el sector que llegó en la dirección, el primer clima y la primera placa
@@ -47,15 +52,14 @@ export function NuevaSimulacion() {
     if (micros.datos?.length && !f.microcontrolador_id) setF((v) => ({ ...v, microcontrolador_id: String(micros.datos![0].id) }))
   }, [micros.datos, f.microcontrolador_id])
 
-  // Resumen en vivo: espera medio segundo después del último cambio
+  // Resumen en vivo: espera medio segundo después del último cambio (o de llenar el tanque)
   useEffect(() => {
-    const reserva = Number(f.reserva_tanque_l)
-    if (!f.sector_id || !f.clima_id || !f.sistema_riego_id || !(reserva > 0)) { setResumen(null); return }
+    if (!f.sector_id || !f.clima_id || !f.sistema_riego_id) { setResumen(null); return }
     const t = setTimeout(async () => {
       try {
-        setResumen(await api.post<ResultadoCalculo>('/api/calculo/previsualizar', {
+        setResumen(await api.post<Previsualizacion>('/api/calculo/previsualizar', {
           sector_id: Number(f.sector_id), clima_id: Number(f.clima_id), sistema_riego_id: Number(f.sistema_riego_id),
-          reserva_tanque_l: reserva, hora_inicio: f.hora_inicio || null,
+          hora_inicio: f.hora_inicio || null,
         }))
         setErrorResumen('')
       } catch (e) {
@@ -64,7 +68,7 @@ export function NuevaSimulacion() {
       }
     }, 450)
     return () => clearTimeout(t)
-  }, [f])
+  }, [f, parcelas.datos])
 
   const cambiar = (campo: keyof typeof VACIO, valor: string) => {
     setF((v) => {
@@ -85,7 +89,7 @@ export function NuevaSimulacion() {
       const sim = await api.post<Simulacion>('/api/simulaciones', {
         sector_id: Number(f.sector_id) || 0, clima_id: Number(f.clima_id) || 0,
         sistema_riego_id: Number(f.sistema_riego_id) || 0, microcontrolador_id: Number(f.microcontrolador_id) || 0,
-        reserva_tanque_l: f.reserva_tanque_l === '' ? null : Number(f.reserva_tanque_l), hora_inicio: f.hora_inicio || null,
+        hora_inicio: f.hora_inicio || null,
       })
       await api.post(`/api/simulaciones/${sim.id}/calcular`)
       navegar(`/simulaciones/${sim.id}`)
@@ -107,6 +111,7 @@ export function NuevaSimulacion() {
     )
   }
   const sector = misSectores.find((s) => s.id === Number(f.sector_id))
+  const tanqueVacio = !!sector && sector.finca.tanque_nivel_l <= 0
   const clase = (c: string) => `form-select ${err.campos[c] ? 'is-invalid' : ''}`
 
   return (
@@ -149,21 +154,30 @@ export function NuevaSimulacion() {
                 </Campo>
               </div>
               <div className="col-md-6">
-                <Campo id="reserva" etiqueta="Agua en el tanque (litros)" icono="tanque" error={err.campos.reserva_tanque_l}>
-                  <input id="reserva" type="number" min={1} step="any" inputMode="decimal"
-                    className={`form-control ${err.campos.reserva_tanque_l ? 'is-invalid' : ''}`}
-                    value={f.reserva_tanque_l} onChange={(e) => cambiar('reserva_tanque_l', e.target.value)} />
-                </Campo>
-              </div>
-              <div className="col-md-6">
-                <Campo id="hora" etiqueta="Hora de inicio" icono="sol" error={err.campos.hora_inicio}>
+                <Campo id="hora" etiqueta="Hora de inicio" icono="sol" error={err.campos.hora_inicio}
+                  ayuda="La humedad del suelo se calcula para esta hora.">
                   <input id="hora" type="datetime-local" className={`form-control ${err.campos.hora_inicio ? 'is-invalid' : ''}`}
                     value={f.hora_inicio} onChange={(e) => cambiar('hora_inicio', e.target.value)} />
                 </Campo>
               </div>
             </div>
+            {sector && (
+              <div className="row g-3 mb-3">
+                <div className="col-md-6">
+                  <TanqueParcela parcela={sector.finca} puedeLlenar={puede('simulaciones.usar')} alCambiar={() => void parcelas.recargar()} />
+                </div>
+                <div className="col-md-6">
+                  <HumedadSector humedad={resumen?.humedad_actual_pct ?? sector.humedad_pct} ideal={sector.cultivo.humedad_ideal_pct} />
+                  <div className="small text-crema-suave mt-1">
+                    {resumen && !resumen.humedad_medida
+                      ? 'Este sector nunca se ha regado: se toma la humedad base del suelo.'
+                      : 'Lo que dejó el último riego, menos lo que el cultivo ha consumido desde entonces.'}
+                  </div>
+                </div>
+              </div>
+            )}
             <div className="row g-2">
-              <div className="col-sm-6"><button className="btn btn-primary btn-grande" disabled={enviando}>
+              <div className="col-sm-6"><button className="btn btn-primary btn-grande" disabled={enviando || tanqueVacio}>
                 <PixelIcono nombre="gota" tam={20} />{enviando ? 'Calculando...' : 'Calcular riego'}</button></div>
               <div className="col-sm-6"><button type="button" className="btn btn-light btn-grande"
                 onClick={() => { err.limpiar(); setF({ ...VACIO, hora_inicio: ahoraLocal() }) }}>Limpiar</button></div>
@@ -175,6 +189,12 @@ export function NuevaSimulacion() {
           <Panel titulo="Resumen del cálculo" icono="documento" className="h-100 mb-0 panel-cielo">
             <p className="mb-2">Sector: <strong>{sector ? `${sector.parcela} · ${sector.nombre}` : '—'}</strong></p>
             {errorResumen && <Aviso tipo="naranja">{errorResumen}</Aviso>}
+            {resumen?.riego_activo && (
+              <Aviso tipo="naranja">
+                Ahora se está regando {resumen.riego_activo.sector} (<Link to={`/simulaciones/${resumen.riego_activo.id}`}>simulación n.º {resumen.riego_activo.id}</Link>).
+                Los sectores comparten el tanque: este riego podrá arrancar cuando ese termine.
+              </Aviso>
+            )}
             <p className="mb-2">Consumo: <strong>{resumen ? `${num(resumen.litros_necesarios, 1)} L` : '-- L'}</strong></p>
             <p className="mb-2">Duración: <strong>{resumen ? duracion(resumen.duracion_min) : '-- min'}</strong></p>
             <p className="mb-2">Hora de fin: <strong>{resumen && f.hora_inicio ? horaMas(f.hora_inicio, resumen.alcanza_reserva ? resumen.duracion_min : resumen.minutos_hasta_vaciar ?? 0) : '--:--'}</strong></p>
@@ -183,15 +203,19 @@ export function NuevaSimulacion() {
                 <hr />
                 <div className="formula small">
                   <div>ETo {num(resumen.eto_mm, 2)} mm × Kc {num(resumen.kc, 2)} = {num(resumen.etc_mm, 2)} mm</div>
-                  <div>− lluvia efectiva {num(resumen.lluvia_efectiva_mm, 2)} mm = {num(resumen.riego_neto_mm, 2)} mm</div>
+                  <div>− lluvia efectiva {num(resumen.lluvia_efectiva_mm, 2)} mm{resumen.deficit_pct !== 100 && <> × déficit del suelo {num(resumen.deficit_pct)} %</>} = {num(resumen.riego_neto_mm, 2)} mm</div>
                   <div>÷ eficiencia {num(resumen.sistema.eficiencia_pct)} % = {num(resumen.riego_bruto_mm, 2)} mm</div>
                   <div>Caudal total {num(resumen.caudal_total_lh, 1)} L/h</div>
                 </div>
                 <div className="mt-3">
-                  {resumen.litros_necesarios === 0
-                    ? <Aviso tipo="ok">La lluvia cubre lo que pide el cultivo: hoy no hace falta regar.</Aviso>
+                  {resumen.reserva_l <= 0
+                    ? <Aviso tipo="naranja">El tanque está vacío. Llénelo para poder regar.</Aviso>
+                    : resumen.litros_necesarios === 0
+                    ? <Aviso tipo="ok">{resumen.deficit_pct === 0
+                        ? `El suelo ya está húmedo (${num(resumen.humedad_actual_pct, 1)} %, ideal ${num(resumen.humedad_ideal_pct)} %): no hace falta regar ahora.`
+                        : 'La lluvia cubre lo que pide el cultivo: hoy no hace falta regar.'}</Aviso>
                     : resumen.alcanza_reserva
-                      ? <Aviso tipo="ok">El tanque alcanza (sobran {num(resumen.reserva_l - resumen.litros_necesarios)} L).</Aviso>
+                      ? <Aviso tipo="ok">El tanque alcanza: tiene {num(resumen.reserva_l)} L y quedarán {num(resumen.reserva_l - resumen.litros_necesarios)} L.</Aviso>
                       : <Aviso tipo="naranja">El tanque no alcanza: faltan {num(resumen.litros_necesarios - resumen.reserva_l)} L. El agua se acabará a los {duracion(resumen.minutos_hasta_vaciar)}.</Aviso>}
                 </div>
               </>

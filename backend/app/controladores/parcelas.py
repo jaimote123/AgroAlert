@@ -3,6 +3,7 @@ AgroAlert - CONTROLADOR de parcelas y sectores (F5)
 ---------------------------------------------------------------------------
 GET    /api/parcelas                    las mías (o todas con datos.ver_todos)
 POST   /api/parcelas   PUT /api/parcelas/{id}   DELETE /api/parcelas/{id}
+POST   /api/parcelas/{id}/tanque        llenar el tanque, agregarle agua o fijar su nivel
 POST   /api/parcelas/{id}/sectores      agregar zona A, B, C...
 PUT    /api/sectores/{id}   DELETE /api/sectores/{id}
 
@@ -10,6 +11,7 @@ Reglas:
 * Solo el dueño cambia su parcela y sus sectores.
 * La suma de las áreas de los sectores no puede pasar el área de la parcela.
 * El cultivo (por su etapa) y el sistema de riego deben ser del sistema o del dueño.
+* El tanque no se toca mientras haya un riego andando o en pausa en la parcela.
 """
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
@@ -22,7 +24,7 @@ from ..modelos.tablas import CultivoEtapa, Parcela, Sector, SistemaRiego, TipoSu
 from ..nucleo.basedatos import obtener_db
 from ..nucleo.dependencias import (exigir_dueno, ip_cliente, no_encontrado,
                                    puede_ver, requiere, usuario_actual)
-from ..servicios import bitacora
+from ..servicios import bitacora, campo
 from ..servicios.formato import numero
 
 router = APIRouter(prefix="/api", tags=["Parcelas y sectores"])
@@ -57,7 +59,7 @@ def ver(id_: int, db: Session = Depends(obtener_db), yo: Usuario = Depends(usuar
 def crear(datos: E.ParcelaGuardar, request: Request, db: Session = Depends(obtener_db), yo: Usuario = Depends(GESTIONAR)):
     if not db.get(TipoSuelo, datos.tipo_suelo_id):
         raise _error_campo("tipo_suelo_id", "Escoja un tipo de suelo de la lista.")
-    p = Parcela(usuario_id=yo.id, **datos.model_dump())
+    p = Parcela(usuario_id=yo.id, **datos.model_dump(), tanque_nivel_l=datos.tanque_capacidad_l)  # empieza lleno
     db.add(p)
     db.commit()
     db.refresh(p)
@@ -75,10 +77,42 @@ def editar(id_: int, datos: E.ParcelaGuardar, request: Request, db: Session = De
     ocupado = sum(s.area_m2 for s in p.sectores)
     if datos.area_m2 < ocupado:
         raise _error_campo("area_m2", f"Los sectores ya ocupan {numero(ocupado, 2)} m²; el área no puede ser menor.")
-    for campo, valor in datos.model_dump().items():
-        setattr(p, campo, valor)
+    if datos.tanque_capacidad_l != p.tanque_capacidad_l and campo.riego_activo(db, p.id):
+        raise _error_campo("tanque_capacidad_l", "Hay un riego andando en esta parcela; cambie el tanque cuando termine.")
+    for nombre, valor in datos.model_dump().items():
+        setattr(p, nombre, valor)
+    p.tanque_nivel_l = min(p.tanque_nivel_l, p.tanque_capacidad_l)   # un tanque más pequeño se rebosa
     db.commit()
     bitacora.anotar("EDITAR", yo.id, "parcela", p.id, p.nombre, ip_cliente(request))
+    return S.parcela(p, yo)
+
+
+@router.post("/parcelas/{id_}/tanque")
+def tanque(id_: int, datos: E.TanqueCambio, request: Request, db: Session = Depends(obtener_db),
+           yo: Usuario = Depends(requiere("simulaciones.usar"))):
+    p = parcela_visible(db, id_, yo)
+    exigir_dueno(yo, p.usuario_id, "la parcela")
+    activo = campo.riego_activo(db, p.id)
+    if activo:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"Se está regando {activo.sector.nombre} (simulación n.º {activo.id}). "
+                            "Espere a que termine o deténgala para cambiar el tanque.")
+    if datos.accion != "llenar" and datos.litros is None:
+        raise _error_campo("litros", "Escriba cuántos litros.")
+    antes = p.tanque_nivel_l
+    if datos.accion == "llenar":
+        nuevo = p.tanque_capacidad_l
+    elif datos.accion == "agregar":
+        nuevo = antes + datos.litros
+    else:
+        nuevo = datos.litros
+    if nuevo > p.tanque_capacidad_l + 1e-6:
+        raise _error_campo("litros", f"No cabe: el tanque es de {numero(p.tanque_capacidad_l)} L "
+                                     f"y tiene {numero(antes)} L (le caben {numero(p.tanque_capacidad_l - antes)} L).")
+    p.tanque_nivel_l = round(nuevo, 2)
+    db.commit()
+    bitacora.anotar("TANQUE", yo.id, "parcela", p.id,
+                    f"{p.nombre}: {numero(antes)} L → {numero(p.tanque_nivel_l)} L", ip_cliente(request))
     return S.parcela(p, yo)
 
 

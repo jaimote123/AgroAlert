@@ -16,6 +16,7 @@ Todas las respuestas de error tienen la forma:
 ("campos" solo cuando el error es de un campo del formulario).
 """
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -24,11 +25,20 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .controladores import admin, alertas_informes, auth, bibliotecas, parcelas, simulaciones
+from .nucleo.basedatos import motor
 from .nucleo.config import config
+from .nucleo.migraciones import actualizar_tablas
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
-app = FastAPI(title="AgroAlert API", version="0.1.0",
+
+@asynccontextmanager
+async def al_arrancar(_app: FastAPI):
+    actualizar_tablas(motor)   # agrega las columnas nuevas si la base es de una versión anterior
+    yield
+
+
+app = FastAPI(title="AgroAlert API", version="0.1.0", lifespan=al_arrancar,
               description="Simulador de riego con alertas · Introducción a la Ingeniería · UNIAJC")
 
 app.add_middleware(CORSMiddleware, allow_origins=[config().FRONTEND_URL, "http://127.0.0.1:5173"],

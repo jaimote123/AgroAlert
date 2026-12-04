@@ -26,7 +26,7 @@ from ..modelos.tablas import (ESTADOS_SIM, Clima, Cultivo, CultivoEtapa, Lectura
 from ..nucleo.basedatos import obtener_db
 from ..nucleo.dependencias import (exigir_dueno, ip_cliente, no_encontrado,
                                    puede_ver, requiere, usuario_actual)
-from ..servicios import bitacora, parametros
+from ..servicios import bitacora, campo, parametros
 from ..servicios import simulaciones as servicio
 
 router = APIRouter(prefix="/api", tags=["Simulaciones"])
@@ -75,19 +75,31 @@ def _resultado_json(res, sistema: SistemaRiego) -> dict:
 # ---- Cálculo sin guardar ---------------------------------------------------
 @router.post("/calculo/previsualizar")
 def previsualizar(datos: E.Previsualizar, db: Session = Depends(obtener_db), yo: Usuario = Depends(SIMULAR)):
+    """Con el agua que hay en el tanque y la humedad que tiene el suelo en la hora de inicio."""
     sector, clima, (sistema,) = _piezas(db, yo, datos.sector_id, datos.clima_id, [datos.sistema_riego_id])
-    fecha = datos.hora_inicio or datetime.now()
-    res = servicio.resultado_para(db, sector=sector, clima=clima, sistema=sistema,
-                                  reserva_l=datos.reserva_tanque_l, fecha=fecha)
-    return _resultado_json(res, sistema)
+    fecha, valores = datos.hora_inicio or datetime.now(), parametros.todos(db)
+    humedad = servicio.humedad_actual(sector, fecha, valores)
+    res = servicio.resultado_para(db, sector=sector, clima=clima, sistema=sistema, valores=valores,
+                                  reserva_l=sector.parcela.tanque_nivel_l, fecha=fecha, humedad=humedad)
+    return {**_resultado_json(res, sistema), "humedad_actual_pct": humedad,
+            "humedad_medida": sector.humedad_pct is not None,
+            "humedad_ideal_pct": sector.etapa.cultivo.humedad_ideal_pct,
+            "tanque_capacidad_l": sector.parcela.tanque_capacidad_l,
+            "riego_activo": _riego_activo_json(db, sector)}
+
+
+def _riego_activo_json(db: Session, sector: Sector) -> dict | None:
+    activo = campo.riego_activo(db, sector.parcela_id)
+    return activo and {"id": activo.id, "estado": activo.estado, "sector": activo.sector.nombre}
 
 
 @router.post("/calculo/comparar")
 def comparar(datos: E.Comparar, db: Session = Depends(obtener_db), yo: Usuario = Depends(SIMULAR)):
     sector, clima, sistemas = _piezas(db, yo, datos.sector_id, datos.clima_id, list(dict.fromkeys(datos.sistemas)))
     fecha, valores = datos.hora_inicio or datetime.now(), parametros.todos(db)
+    reserva = datos.reserva_tanque_l or sector.parcela.tanque_nivel_l
     filas = [_resultado_json(servicio.resultado_para(db, sector=sector, clima=clima, sistema=s,
-                                                     reserva_l=datos.reserva_tanque_l, fecha=fecha, valores=valores), s)
+                                                     reserva_l=reserva, fecha=fecha, valores=valores), s)
              for s in sistemas]
     mejor = min(filas, key=lambda f: f["litros_necesarios"])
     return {"sector": S.sector(sector), "clima": {"id": clima.id, "nombre": clima.nombre},
@@ -151,7 +163,8 @@ def crear(datos: E.SimulacionCrear, request: Request, db: Session = Depends(obte
     sector, clima, (sistema,) = _piezas(db, yo, datos.sector_id, datos.clima_id, [datos.sistema_riego_id])
     if not db.get(Microcontrolador, datos.microcontrolador_id):
         raise _error_campo("microcontrolador_id", "Escoja un microcontrolador de la biblioteca.")
-    s = Simulacion(usuario_id=yo.id, **datos.model_dump(), estado="PENDIENTE")
+    reserva = servicio.exigir_agua(sector)   # al calcular se vuelve a leer el tanque
+    s = Simulacion(usuario_id=yo.id, **datos.model_dump(), reserva_tanque_l=reserva, estado="PENDIENTE")
     db.add(s)
     db.commit()
     db.refresh(s)
@@ -212,11 +225,16 @@ def detener(id_: int, request: Request, db: Session = Depends(obtener_db), yo: U
 
 @router.post("/simulaciones/{id_}/repetir", status_code=201)
 def repetir(id_: int, request: Request, db: Session = Depends(obtener_db), yo: Usuario = Depends(SIMULAR)):
-    """Crea una simulación nueva con los mismos datos (la vieja queda intacta)."""
+    """Crea una simulación nueva con los mismos datos (la vieja queda intacta).
+
+    Arranca desde el campo como está AHORA: el agua que le quedó al tanque y
+    la humedad del suelo. La hora de inicio es la de ahora (si la original era
+    más tarde, se deja esa, para no regar "antes" del riego anterior)."""
     o = _mia(db, id_, yo)
+    reserva = servicio.exigir_agua(o.sector)
     s = Simulacion(usuario_id=yo.id, sector_id=o.sector_id, clima_id=o.clima_id, sistema_riego_id=o.sistema_riego_id,
-                   microcontrolador_id=o.microcontrolador_id, reserva_tanque_l=o.reserva_tanque_l,
-                   hora_inicio=o.hora_inicio, estado="PENDIENTE")
+                   microcontrolador_id=o.microcontrolador_id, reserva_tanque_l=reserva,
+                   hora_inicio=max(datetime.now().replace(second=0, microsecond=0), o.hora_inicio), estado="PENDIENTE")
     db.add(s)
     db.commit()
     db.refresh(s)

@@ -10,6 +10,8 @@
       devuelve las alertas nuevas, que salen en pantalla y en el navegador.
   Si alguien que no es el dueño la abre (por ejemplo el docente), solo ve lo
   que ya pasó, sin controles.
+  Lo que pasa aquí queda en el campo: el tanque de la parcela baja de verdad y
+  el sector se queda con la humedad que le dejó el riego.
 */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -19,6 +21,7 @@ import type { Alerta, Estado, Lectura, Microcontrolador, Series, Simulacion as S
 import { NOMBRE_ALERTA } from '../api/tipos'
 import { Aviso, Cargando, Dato, EstadoSim, Letrero, Panel, confirmar, useErrores } from '../componentes/comunes'
 import { Escena } from '../componentes/Escena'
+import { aspectoSuelo, pctTanque } from '../componentes/Finca'
 import { COLORES, GraficaLecturas } from '../componentes/Graficas'
 import { PixelIcono } from '../componentes/PixelIcono'
 import { useAlertas } from '../contexto/Alertas'
@@ -130,7 +133,8 @@ export function Simulacion() {
       setSim(nueva)
       if (que === 'iniciar') {
         if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission()
-        setCorriendo(!FINALES.includes(nueva.estado))
+        // si el tanque o el suelo cambiaron desde el cálculo, el backend lo rehízo: se trae la película nueva
+        await cargar()
       }
       if (que === 'detener') await cargar()
     } catch (ex) { err.mostrar(ex) }
@@ -153,11 +157,11 @@ export function Simulacion() {
   const lect = serie.lecturas.length ? lecturaEn(serie.lecturas, minuto) : null
   const visibles = serie.lecturas.filter((l) => l.minuto <= minuto)
   const reserva = sim.reserva_tanque_l
-  const nivelPct = lect?.nivel_tanque_l != null ? (lect.nivel_tanque_l / reserva) * 100
-    : lect ? ((reserva - lect.litros_usados) / reserva) * 100 : 100
+  const capacidad = sim.tanque_capacidad_l || reserva
+  const nivelPct = pctTanque(lect?.nivel_tanque_l ?? (lect ? reserva - lect.litros_usados : reserva), capacidad)
   const humedad = lect?.humedad_suelo_pct ?? c?.humedad_inicial_pct ?? 30
   const ideal = c?.humedad_ideal_pct ?? 70
-  const inicial = c?.humedad_inicial_pct ?? 30
+  const suelo = aspectoSuelo(humedad, ideal)
   const avance = fin ? Math.min(minuto / fin, 1) : sim.estado === 'TERMINADA' ? 1 : 0
   const horaInicio = new Date(sim.hora_inicio)
   const hora = horaInicio.getHours() + horaInicio.getMinutes() / 60 + minuto / 60
@@ -181,8 +185,7 @@ export function Simulacion() {
               <Escena titulo={`Riego de ${sim.sector.nombre}`} tanquePct={nivelPct} hora={hora % 24} sectores={[{
                 id: sim.sector.id, nombre: sim.sector.nombre, valvula: sim.sector.valvula,
                 sistemaTipo: sim.sistema.tipo, sistemaNombre: sim.sistema.nombre, regando,
-                humedad: Math.max(0, Math.min(100, ((humedad - inicial) / Math.max(ideal - inicial, 1)) * 70 + 20)),
-                vigor: Math.max(0, Math.min(1, (humedad - inicial) / Math.max(ideal - inicial, 1))) * 0.6 + 0.4,
+                humedad: suelo.humedad, vigor: suelo.vigor,
                 etiqueta: regando ? `Regando ${Math.round(avance * 100)} %` : undefined,
                 marca: sim.estado === 'TERMINADA' ? 'ok' : sim.estado === 'AGUA_AGOTADA' ? 'agua' : nivelPct < (c?.umbral_tanque_pct ?? 20) ? 'bajo' : null,
               }]} />
@@ -213,7 +216,12 @@ export function Simulacion() {
                     ))}
                   </div>
                 )}
-                {FINALES.includes(sim.estado) && <button className="btn btn-info" onClick={() => void repetir()}>Repetir simulación</button>}
+                {FINALES.includes(sim.estado) && (
+                  <>
+                    <button className="btn btn-info" onClick={() => void repetir()}>Regar otra vez</button>
+                    <span className="small text-crema-suave">Arranca con el agua que quedó en el tanque y la humedad que tenga el suelo.</span>
+                  </>
+                )}
               </div>
             )}
           </Panel>
@@ -240,7 +248,7 @@ export function Simulacion() {
           <div className="row g-3">
             <div className="col-md-6">
               <Panel titulo="Nivel del tanque" icono="tanque" className="mb-0">
-                <GraficaLecturas lecturas={visibles} alertas={alertasVistas} unidad="Litros" alto={200} minimo={0} maximo={reserva}
+                <GraficaLecturas lecturas={visibles} alertas={alertasVistas} unidad="Litros" alto={200} minimo={0} maximo={capacidad}
                   lineas={[{ nombre: 'Tanque', campo: 'nivel_tanque_l', color: COLORES.agua, relleno: true }]} />
               </Panel>
             </div>
@@ -259,7 +267,7 @@ export function Simulacion() {
             <div className="row g-2 mb-2">
               <div className="col-6"><Dato etiqueta="Agua necesaria" valor={num(sim.litros_necesarios, 1)} unidad="L" icono="gota" /></div>
               <div className="col-6"><Dato etiqueta="Duración" valor={duracion(sim.duracion_min)} /></div>
-              <div className="col-6"><Dato etiqueta="Tanque" valor={num(reserva)} unidad="L" icono="tanque" /></div>
+              <div className="col-6"><Dato etiqueta={`Tanque al empezar (de ${num(capacidad)} L)`} valor={num(reserva)} unidad="L" icono="tanque" /></div>
               <div className="col-6"><Dato etiqueta="¿Alcanza?" valor={sim.alcanza_reserva ? 'Sí' : 'No'} icono={sim.alcanza_reserva ? 'check' : 'alerta'} /></div>
             </div>
             {c && (
@@ -267,7 +275,8 @@ export function Simulacion() {
                 <div>ETo ({c.metodo_eto === 'penman' ? 'Penman-Monteith' : 'Hargreaves'}) = {num(c.eto_mm, 2)} mm/día</div>
                 <div>ETc = {num(c.eto_mm, 2)} × {num(c.kc, 2)} = {num(c.etc_mm, 2)} mm</div>
                 <div>Pe = {num(c.lluvia_mm, 1)} × {num(c.lluvia_efectiva_pct)} % = {num(c.lluvia_efectiva_mm, 2)} mm</div>
-                <div>Neto = máx(ETc − Pe, 0) = {num(c.riego_neto_mm, 2)} mm</div>
+                <div>Suelo al empezar: {num(c.humedad_inicial_pct, 1)} % (ideal {num(c.humedad_ideal_pct)} %) → déficit {num(c.deficit_pct)} %</div>
+                <div>Neto = máx(ETc − Pe, 0) × {num(c.deficit_pct)} % = {num(c.riego_neto_mm, 2)} mm</div>
                 <div>Bruto = neto ÷ {num(c.eficiencia_pct)} % = {num(c.riego_bruto_mm, 2)} mm</div>
                 <div>Litros = {num(c.riego_bruto_mm, 2)} × {num(c.area_m2, 1)} m² = {num(c.litros_necesarios, 1)} L</div>
                 <div>Duración = litros ÷ {num(c.caudal_total_lh, 1)} L/h = {duracion(c.duracion_min)}</div>
