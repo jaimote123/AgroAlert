@@ -118,6 +118,25 @@ export function Ventana({ titulo, icono, children, pie, alCerrar, grande = false
   )
 }
 
+/** Campo de contraseña con un botón de ojo para mostrar u ocultar lo escrito */
+export function CampoClave({ id, valor, alCambiar, invalido, autoComplete, autoFocus }: {
+  id: string; valor: string; alCambiar: (v: string) => void; invalido?: boolean
+  autoComplete?: string; autoFocus?: boolean
+}) {
+  const [visible, setVisible] = useState(false)
+  return (
+    <div className="campo-clave">
+      <input id={id} type={visible ? 'text' : 'password'} className={`form-control ${invalido ? 'is-invalid' : ''}`}
+        value={valor} onChange={(e) => alCambiar(e.target.value)} autoComplete={autoComplete} autoFocus={autoFocus} required />
+      <button type="button" className="campo-clave-ojo" onClick={() => setVisible((v) => !v)}
+        aria-label={visible ? 'Ocultar contraseña' : 'Mostrar contraseña'} aria-pressed={visible}
+        title={visible ? 'Ocultar contraseña' : 'Mostrar contraseña'}>
+        <PixelIcono nombre={visible ? 'ojoCerrado' : 'ojo'} tam={20} />
+      </button>
+    </div>
+  )
+}
+
 /** Campo de formulario con su etiqueta y su error */
 export function Campo({ id, etiqueta, error, ayuda, icono, children }: {
   id: string; etiqueta: string; error?: string; ayuda?: ReactNode; icono?: NombreIcono; children: ReactNode

@@ -6,7 +6,13 @@
   backend ({detail, campos}) en un ErrorApi que los formularios saben mostrar.
 */
 
-const BASE = import.meta.env.VITE_API_URL ?? ''
+// Dirección del backend. En el hosting se cambia en public/config.js (queda
+// junto al index.html) sin volver a compilar; en desarrollo va vacía y Vite
+// manda /api al backend local (vite.config.ts).
+declare global {
+  interface Window { AGROALERT_CONFIG?: { apiUrl?: string } }
+}
+const BASE = (window.AGROALERT_CONFIG?.apiUrl || import.meta.env.VITE_API_URL || '').replace(/\/+$/, '')
 const CLAVE_TOKEN = 'agroalert.token'
 
 export class ErrorApi extends Error {

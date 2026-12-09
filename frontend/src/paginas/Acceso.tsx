@@ -6,7 +6,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api/cliente'
 import type { Usuario } from '../api/tipos'
-import { Aviso, Campo, useErrores } from '../componentes/comunes'
+import { Aviso, Campo, CampoClave, useErrores } from '../componentes/comunes'
 import { PixelIcono } from '../componentes/PixelIcono'
 import { useSesion } from '../contexto/Sesion'
 
@@ -59,8 +59,7 @@ export function Ingresar() {
             onChange={(e) => setCorreo(e.target.value)} autoComplete="email" autoFocus required />
         </Campo>
         <Campo id="clave" etiqueta="Contraseña" error={err.campos.clave}>
-          <input id="clave" type="password" className={`form-control ${err.campos.clave ? 'is-invalid' : ''}`} value={clave}
-            onChange={(e) => setClave(e.target.value)} autoComplete="current-password" required />
+          <CampoClave id="clave" valor={clave} alCambiar={setClave} invalido={!!err.campos.clave} autoComplete="current-password" />
         </Campo>
         <button className="btn btn-primary btn-grande" disabled={enviando}>{enviando ? 'Entrando...' : 'Entrar'}</button>
         <div className="d-flex justify-content-between mt-3 small">

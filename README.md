@@ -134,6 +134,28 @@ Una base creada antes de este cambio se actualiza sola al arrancar el backend
 - **F23** roles y permisos configurables · **F24** parámetros del sistema · **F25** bitácora · **F26** cambio y recuperación de contraseña.
 
 
+## Publicar en Railway (un solo link)
+
+El `Dockerfile` de la raíz arma todo en un solo servicio: compila el frontend y
+el backend lo entrega junto con la API. La base se llena sola la primera vez
+(si está vacía, el backend carga `basedatos/agroalert.sql`; nunca borra una
+base que ya tenga tablas).
+
+1. En railway.com: **New Project → Deploy from GitHub repo** → este repositorio
+   (rama `DEV`). Railway encuentra el `Dockerfile` solo.
+2. En el mismo proyecto: **+ Create → Database → MySQL**.
+3. En el servicio de la app, pestaña **Variables**:
+   - `BD_URL` = `mysql+pymysql://${{MySQL.MYSQLUSER}}:${{MySQL.MYSQLPASSWORD}}@${{MySQL.MYSQLHOST}}:${{MySQL.MYSQLPORT}}/${{MySQL.MYSQLDATABASE}}?charset=utf8mb4`
+   - `JWT_SECRETO` = texto secreto largo (`python -c "import secrets; print(secrets.token_urlsafe(48))"`)
+   - `FRONTEND_URL` = el link que da Railway (paso 4), para los correos de recuperación
+4. Pestaña **Settings → Networking → Generate Domain**: ese es el link de la app
+   (página y API). La documentación de la API queda en `/docs`.
+5. Entrar con `admin@agroalert.local` / `AgroAlert2026` y **cambiar esa clave**.
+
+En el plan gratis los servicios se duermen cuando nadie los usa: la primera
+visita después de un rato tarda un poco más en cargar.
+
+
 ## SI YA ESTÁ INSTALADO
 
 BACK

@@ -7,13 +7,52 @@ faltan (sin borrar nada). Una base nueva, importada del agroalert.sql de
 ahora, ya las trae y aquí no se hace nada.
 
 Lo mismo, a mano, está en basedatos/actualizacion_estado_real.sql.
+
+Y si la base está vacía (recién creada, como la MySQL de Railway), se cargan
+en ella las tablas y los datos iniciales de basedatos/agroalert.sql: así no
+hay que importar nada a mano. Una base que ya tiene tablas nunca se borra.
 """
 import logging
+import re
+from pathlib import Path
 
-from sqlalchemy import inspect, text
+from pymysql.constants import CLIENT
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.pool import NullPool
 
 log = logging.getLogger("agroalert.migraciones")
+
+ESQUEMA = Path(__file__).resolve().parents[3] / "basedatos" / "agroalert.sql"
+# El script crea su propia base "agroalert"; aquí se usa la que trae la URL de
+# conexión (en Railway se llama "railway"), así que esas tres órdenes se quitan.
+ORDENES_DE_BASE = re.compile(r"^\s*(DROP\s+DATABASE|CREATE\s+DATABASE|USE)\b[^;]*;", re.M | re.I)
+
+
+def crear_si_vacia(motor: Engine) -> None:
+    try:
+        if inspect(motor).has_table("usuarios"):
+            return
+        if not ESQUEMA.is_file():
+            log.warning("La base está vacía y no se encontró %s para crearla.", ESQUEMA)
+            return
+        sql = ORDENES_DE_BASE.sub("", ESQUEMA.read_text(encoding="utf-8"))
+        # El script trae muchas órdenes seguidas: se mandan de una vez (multi-statements)
+        temporal = create_engine(motor.url, poolclass=NullPool,
+                                 connect_args={"client_flag": CLIENT.MULTI_STATEMENTS | CLIENT.FOUND_ROWS})
+        con = temporal.raw_connection()
+        try:
+            with con.cursor() as cur:
+                cur.execute(sql)
+                while cur.nextset():
+                    pass
+            con.commit()
+        finally:
+            con.close()
+            temporal.dispose()
+        log.info("Base vacía: se crearon las tablas y los datos iniciales (%s).", ESQUEMA.name)
+    except Exception as e:   # sin base no se puede crear; el error real saldrá en la primera petición
+        log.error("No se pudo crear la base desde %s: %s", ESQUEMA.name, e)
 
 COLUMNAS: dict[str, list[tuple[str, str]]] = {
     "parcelas": [

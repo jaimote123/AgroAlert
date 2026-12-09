@@ -144,6 +144,18 @@ h3 { font-size: 1.2rem; }
 .campo-icono > .pixel-icono { position: absolute; left: .65rem; top: 50%; transform: translateY(-50%); pointer-events: none; z-index: 2; }
 .campo-icono > .form-control, .campo-icono > .form-select { padding-left: 2.3rem; }
 
+/* Contraseña con botón de ojo a la derecha (el ícono de error de Bootstrap se
+   quita para que no se encime; el borde rojo sigue marcando el error) */
+.campo-clave { position: relative; }
+.campo-clave > .form-control { padding-right: 2.8rem; background-image: none; }
+.campo-clave-ojo {
+  position: absolute; right: .35rem; top: 50%; transform: translateY(-50%); z-index: 2;
+  display: flex; align-items: center; justify-content: center;
+  padding: .3rem; border: 0; border-radius: 4px; background: transparent; cursor: pointer; line-height: 0;
+}
+.campo-clave-ojo:hover { background: rgba(91, 58, 41, .12); }
+.campo-clave-ojo:focus-visible { outline: 2px solid var(--aa-agua); outline-offset: 1px; }
+
 /* ---- Tablas ------------------------------------------------------------- */
 .table {
   --bs-table-bg: transparent; --bs-table-color: var(--aa-crema);

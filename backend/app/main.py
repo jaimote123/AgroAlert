@@ -3,6 +3,8 @@ AgroAlert - Punto de entrada del backend
 ---------------------------------------------------------------------------
 Arranca con:   uvicorn app.main:app --reload
 Documentación de todas las rutas (sirve para el manual técnico): /docs
+Publicado (Railway): este mismo servidor entrega también la página compilada
+(frontend/dist), así todo queda en un solo link. Ver el final de este archivo.
 
 MVC en este proyecto:
   Modelo       app/modelos/tablas.py      las tablas de MySQL
@@ -17,23 +19,25 @@ Todas las respuestas de error tienen la forma:
 """
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .controladores import admin, alertas_informes, auth, bibliotecas, parcelas, simulaciones
 from .nucleo.basedatos import motor
 from .nucleo.config import config
-from .nucleo.migraciones import actualizar_tablas
+from .nucleo.migraciones import actualizar_tablas, crear_si_vacia
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 
 @asynccontextmanager
 async def al_arrancar(_app: FastAPI):
+    crear_si_vacia(motor)      # base recién creada (por ejemplo en Railway): carga agroalert.sql
     actualizar_tablas(motor)   # agrega las columnas nuevas si la base es de una versión anterior
     yield
 
@@ -109,3 +113,23 @@ async def errores_http(request: Request, exc: StarletteHTTPException):
 @app.get("/api/salud", tags=["Sistema"])
 def salud():
     return {"estado": "ok", "sistema": "AgroAlert"}
+
+
+# ---- La página (frontend compilado) -----------------------------------------
+# Publicado, el mismo backend entrega la página: un solo link para todo y sin
+# problemas de CORS. Solo se activa si existe frontend/dist (lo crea
+# "npm run build"; el Dockerfile lo hace solo). En desarrollo se sigue usando
+# "npm run dev" en el puerto 5173. Va al final para no tapar /api ni /docs.
+FRONTEND = (Path(__file__).resolve().parents[2] / "frontend" / "dist").resolve()
+SIN_CACHE = {"Cache-Control": "no-cache"}   # index.html y config.js cambian sin cambiar de nombre
+
+if (FRONTEND / "index.html").is_file():
+    @app.get("/{ruta:path}", include_in_schema=False)
+    def pagina(ruta: str):
+        if ruta == "api" or ruta.startswith("api/"):
+            raise StarletteHTTPException(404, "Esa ruta de la API no existe.")
+        archivo = (FRONTEND / ruta).resolve()
+        if ruta and archivo.is_file() and archivo.is_relative_to(FRONTEND):
+            return FileResponse(archivo, headers=None if ruta.startswith("assets/") else SIN_CACHE)
+        # /parcelas, /simulaciones/5... son pantallas de React: siempre index.html
+        return FileResponse(FRONTEND / "index.html", headers=SIN_CACHE)

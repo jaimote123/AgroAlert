@@ -83,6 +83,14 @@ const ICONOS = {
     '....K.....', 'KKKKKKKKK.', 'K...K...K.', 'K...K...K.', 'OOO.K.BBB.',
     '....K.....', '...KKK....', '..KKKKK...',
   ],
+  ojo: [
+    '..........', '...KKKK...', '.KKWWWWKK.', 'KWWWBBWWWK', 'KWWBKKBWWK',
+    'KWWWBBWWWK', '.KKWWWWKK.', '...KKKK...',
+  ],
+  ojoCerrado: [
+    '..........', '..........', '..........', 'K........K', '.KK....KK.',
+    '...KKKK...', '..K.K.K.K.', '..........',
+  ],
   check: [
     '.........G', '........GG', '.......GG.', 'G.....GG..', 'GG...GG...',
     '.GG.GG....', '..GGG.....', '...G......',

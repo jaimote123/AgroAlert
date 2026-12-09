@@ -1,0 +1,9 @@
+# Lo que NO entra a la imagen (se instala o se compila adentro, o es secreto)
+.git
+**/node_modules
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/*.pyc
+**/.env
+frontend/dist
