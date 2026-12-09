@@ -110,7 +110,7 @@ async def errores_http(request: Request, exc: StarletteHTTPException):
     return JSONResponse(status_code=exc.status_code, content=contenido, headers=getattr(exc, "headers", None))
 
 
-@app.get("/api/salud", tags=["Sistema"])
+@app.api_route("/api/salud", methods=["GET", "HEAD"], tags=["Sistema"])
 def salud():
     return {"estado": "ok", "sistema": "AgroAlert"}
 
@@ -124,7 +124,7 @@ FRONTEND = (Path(__file__).resolve().parents[2] / "frontend" / "dist").resolve()
 SIN_CACHE = {"Cache-Control": "no-cache"}   # index.html y config.js cambian sin cambiar de nombre
 
 if (FRONTEND / "index.html").is_file():
-    @app.get("/{ruta:path}", include_in_schema=False)
+    @app.api_route("/{ruta:path}", methods=["GET", "HEAD"], include_in_schema=False)
     def pagina(ruta: str):
         if ruta == "api" or ruta.startswith("api/"):
             raise StarletteHTTPException(404, "Esa ruta de la API no existe.")
